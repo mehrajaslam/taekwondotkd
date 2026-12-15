@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dojang Clash 3D: Taekwondo Championship</title>
+<meta name="claude:search" content="A 3D taekwondo sparring game with a referee, coaches, arena crowd, electronic PSS scoring, commentary and music. Kick, punch and block against a computer opponent in best-of-three matches and climb the belt ranks.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1f7;--ink:#111a33;--card:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1326;--ink:#eef1ff;--card:#1b2444}}
+:root[data-theme="dark"]{--bg:#0d1326;--ink:#eef1ff;--card:#1b2444}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:500 17px 'Barlow Condensed','Arial Narrow',sans-serif;padding:10px}
+main{max-width:900px;margin:auto}
+.stage{position:relative;border-radius:14px;overflow:hidden;background:#0a0f22;color:#fff;aspect-ratio:4/3}
+canvas{display:block;width:100%;height:100%}
+.hud{position:absolute;top:0;left:0;right:0;display:grid;grid-template-columns:1fr auto 1fr;gap:4px;text-align:center;font-weight:800}
+.side{padding:4px 8px;background:#1f5eff;text-align:left}.side+div+.side{background:#e8303f;text-align:right}
+.side b{font-size:34px;line-height:1}.side small{display:block;font-size:13px}
+.bar{height:6px;background:#0006;margin-top:2px}.bar i{display:block;height:100%;background:#ffc62b}
+#clock{background:#000c;padding:4px 12px;font-size:28px;line-height:1.1}#clock small{display:block;font-size:13px;color:#ffc62b}
+#cap{position:absolute;bottom:8px;left:8px;right:8px;background:#000b;border-radius:8px;padding:5px 10px}
+#call{position:absolute;top:30%;width:100%;text-align:center;font-weight:800;font-size:clamp(26px,7vw,54px);text-shadow:0 3px 8px #000}
+#over{display:flex;flex-direction:column;gap:9px;background:var(--card);border-radius:14px;margin-top:9px;text-align:center;padding:12px}
+#over label{display:grid;grid-template-columns:110px 1fr;align-items:center;text-align:left}
+select{font:600 18px 'Barlow Condensed','Arial Narrow',sans-serif;padding:8px;border-radius:8px;background:var(--bg);color:var(--ink);border:1px solid #8886;min-width:0}
+#vs{display:grid;grid-template-columns:1fr 1fr;gap:8px}#vs div{color:#fff;border-radius:10px;padding:8px;background:#1f5eff}#vs div+div{background:#c92a38}
+#over:not([hidden])~.pad{display:none}
+#over #vs b{font-size:21px}
+#over[hidden]{display:none}#over b{font-size:clamp(28px,7vw,48px)}
+button{font:700 18px 'Barlow Condensed','Arial Narrow',sans-serif;border:0;border-radius:10px;background:var(--card);color:var(--ink);padding:12px 4px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer;box-shadow:0 3px 0 #0004}
+button:active{transform:translateY(2px)}button:focus-visible{outline:3px solid #ffc62b}
+#go{background:#ffc62b;color:#111a33;padding:12px 30px}
+.pad{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:9px}.w{grid-column:span 2}
+</style>
+</head>
+<body>
+<main>
+<div class="stage" id="stage">
+<canvas id="c" aria-label="3D taekwondo arena"></canvas>
+<div class="hud">
+<div class="side"><span id="n0"></span> <b id="s0">0</b><small id="i0"></small><div class="bar"><i id="t0"></i></div></div>
+<div id="clock"><span id="time">60</span><small id="rnd">Round 1</small></div>
+<div class="side"><span id="n1"></span> <b id="s1">0</b><small id="i1"></small><div class="bar"><i id="t1"></i></div></div>
+</div>
+<div id="call"></div><div id="cap">Welcome to the championship.</div>
+</div>
+<div id="over"><b id="title">Prepare for your fight</b><span id="sub">Pick your country, your rival and your game plan. Best of three rounds.</span>
+<label>Your country <select id="me"></select></label>
+<label>Rival <select id="foe"></select></label>
+<label>Game plan <select id="plan"><option value="Attack">Attack: stronger hits on the PSS</option><option value="Counter">Counter: blocking costs less stamina</option><option value="Endurance">Endurance: faster stamina recovery</option></select></label>
+<div id="vs"></div><button id="go">Enter the arena</button></div>
+<div class="pad">
+<button class="w" data-h="-1">◀ Back (A)</button><button class="w" data-h="1">Forward ▶ (D)</button>
+<button data-m="punch">Punch (J)</button><button data-m="round">Roundhouse (K)</button><button data-m="axe">Axe kick (L)</button><button data-m="spin">Back kick (U)</button>
+<button class="w" data-h="block">Block (S)</button><button id="mus">Music on</button><button id="voi">Voice on</button>
+</div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),T=window.THREE,R=Math.PI/180;
+let renderer;try{renderer=new T.WebGLRenderer({canvas:$('c'),antialias:true})}catch(e){$('title').textContent='3D could not start';$('sub').textContent='Try a browser with WebGL turned on.';$('go').hidden=true;throw e}
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;
+const scene=new T.Scene();scene.background=new T.Color('#0a0f22');scene.fog=new T.Fog('#0a0f22',11,24);
+const cam=new T.PerspectiveCamera(42,4/3,.1,60);
+scene.add(new T.HemisphereLight('#dfe8ff','#202040',.75));
+const sun=new T.DirectionalLight('#fff',.8);sun.position.set(2,7,4);sun.castShadow=true;scene.add(sun);
+const mats={},mat=c=>mats[c]||(mats[c]=new T.MeshStandardMaterial({color:c,roughness:.7}));
+function mesh(geo,c,x,y,z,p=scene){const m=new T.Mesh(geo,mat(c));m.position.set(x,y,z);m.castShadow=true;p.add(m);return m}
+const box=(w,h,d,c,x,y,z,p)=>mesh(new T.BoxGeometry(w,h,d),c,x,y,z,p);
+const ball=(r,c,x,y,z,p)=>mesh(new T.SphereGeometry(r,16,12),c,x,y,z,p);
+const group=(p,x,y,z)=>{const g=new T.Group();g.position.set(x,y,z);p.add(g);return g};
+// arena
+box(30,.1,24,'#1a2142',0,-.12,0).receiveShadow=true;
+for(const[r,c,y]of[[5.2,'#c92a38',-.04],[4.1,'#1f57d6',-.02]]){const m=mesh(new T.CylinderGeometry(r,r,.04,8),c,0,y,0);m.rotation.y=22.5*R;m.castShadow=false;m.receiveShadow=true}
+for(let r=0;r<5;r++)box(22,.45,.8,'#232c55',0,r*.4,-6.5-r*.8);
+const crowd=new T.InstancedMesh(new T.SphereGeometry(.17,8,6),new T.MeshBasicMaterial(),200),dum=new T.Object3D(),seats=[];
+const tones=['#54618f','#7a5b86','#3f6f8f','#8f6f54','#6a7a9f'];
+for(let i=0;i<200;i++){const r=i%5;seats.push([-9.8+(i/5|0)*.5,.6+r*.4,-6.5-r*.8]);crowd.setColorAt(i,new T.Color(tones[(i*7)%5]))}
+scene.add(crowd);
+for(const x of[-6,-2,2,6])box(1.6,.25,.1,'#ffc62b',x,3.4,-9);
+// people
+function person(top,pants,trim,belt){const g=group(scene,0,0,0),body=group(g,0,.92,0),torso=group(body,0,0,0),skin='#d9a57e';
+ box(.26,.55,.42,top,0,.3,0,torso);box(.29,.07,.44,belt,0,.06,0,torso);box(.05,.24,.06,belt,.15,-.07,.05,torso);
+ const head=group(torso,0,.76,0);ball(.15,skin,0,0,0,head);box(.03,.03,.04,'#111',.14,.02,.05,head);box(.03,.03,.04,'#111',.14,.02,-.05,head);
+ const limb=(p,x,y,z,len,r,c)=>{const j=group(p,x,y,z);mesh(new T.CylinderGeometry(r,r*.8,len,10),c,0,-len/2,0,j);ball(r,c,0,0,0,j);return j};
+ const arms=[],legs=[];
+ for(const z of[.27,-.27]){const a=limb(torso,0,.52,z,.3,.075,top),f=limb(a,0,-.3,0,.28,.06,top);ball(.075,trim||skin,0,-.3,0,f);arms.push([a,f])}
+ for(const z of[.13,-.13]){const a=limb(body,0,0,z,.45,.11,pants),f=limb(a,0,-.45,0,.45,.085,pants);box(.24,.08,.11,skin,.07,-.47,0,f);legs.push([a,f])}
+ return{g,body,torso,head,arms,legs}}
+function pose(o,p,ground=true){const c=a=>Math.cos(a*R)*.45;
+ if(ground)o.body.position.y=Math.max(c(p[1])+c(p[2]),c(p[3])+c(p[4]),.5)+.05;
+ o.torso.rotation.z=-p[0]*R;
+ for(const[i,a,b]of[[0,1,2],[1,3,4]]){o.legs[i][0].rotation.z=p[a]*R;o.legs[i][1].rotation.z=(p[b]-p[a])*R}
+ for(const[i,a,b]of[[0,5,6],[1,7,8]]){o.arms[i][0].rotation.z=(p[a]+p[0])*R;o.arms[i][1].rotation.z=(p[b]-p[a])*R}}
+function athlete(col){const o=person('#f4f6fb','#f4f6fb',col,'#111');
+ box(.32,.36,.46,col,0,.33,0,o.torso);box(.02,.16,.16,'#fff',.17,.34,0,o.torso);
+ mesh(new T.SphereGeometry(.175,16,10,0,7,0,1.7),col,-.01,.01,0,o.head).rotation.z=.25;
+ for(const l of o.legs){mesh(new T.CylinderGeometry(.1,.085,.28,10),col,0,-.28,0,l[1]);box(.2,.09,.12,col,.07,-.45,0,l[1])}
+ return o}
+const ref=person('#dbe4ff','#20263f',null,'#20263f');ref.g.position.set(0,0,-2.2);ref.g.rotation.y=-90*R;
+const coaches=[-1,1].map(s=>{const x=s*3.9,z=-3.4;box(1.3,.08,.5,'#8890a8',x,.45,z);box(1.3,.5,.07,s<0?'#1f5eff':'#e8303f',x,.75,z-.25);
+ const c=person(s<0?'#1746b8':'#b8202e','#161b30',null,'#161b30');c.g.position.set(x,0,z);c.g.rotation.y=-90*R;c.cheer=0;return c});
+// sound
+let ac,music=true,voice=true,beat=0,nextT=0;
+function tone(f,d,type='square',v=.05,t=ac&&ac.currentTime,end=f){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(end,t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+d)}
+function roar(d=1.2){if(!ac)return;const n=ac.sampleRate*d|0,b=ac.createBuffer(1,n,ac.sampleRate),a=b.getChannelData(0);for(let i=0;i<n;i++)a[i]=(Math.random()*2-1)*Math.sin(Math.PI*i/n);const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=b;f.type='bandpass';f.frequency.value=900;g.gain.value=.18;s.connect(f);f.connect(g);g.connect(ac.destination);s.start()}
+function sequencer(){if(!ac||!music||state==='menu'){if(ac)nextT=ac.currentTime;return}
+ while(nextT<ac.currentTime+.2){const i=beat++%16;if(i%4===0)tone(120,.18,'sine',.16,nextT,40);if(i%2===0)tone([55,55,65,49][beat/16&3],.2,'sawtooth',.035,nextT);
+ if([0,3,6,10,12,14].includes(i))tone([440,523,587,659,784][(i+(beat/32|0))%5],.16,'triangle',.035,nextT);nextT+=.125}}
+setInterval(sequencer,50);
+function say(text){$('cap').textContent=text;try{if(voice&&window.speechSynthesis){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.rate=1.15;speechSynthesis.speak(u)}}catch(e){}}
+const pick=a=>a[Math.random()*a.length|0];
+let callT=0;function call(s,d=1){$('call').textContent=s;callT=d}
+// match
+const STANCE=[6,24,4,-22,-34,35,135,5,115],GUARD=[-4,22,0,-24,-36,70,170,55,165],HURT=[-28,30,20,-20,-30,-20,40,-60,-10],STAND=[0,4,4,-4,-4,5,15,-5,5],BOW=[45,0,0,0,0,0,0,0,0],SIT=[0,90,0,90,0,30,90,30,90],UP=[0,90,0,90,0,160,175,160,175];
+const MOVES={punch:{name:'punch',dur:.34,cost:6,pts:1,reach:1.05,a:[0,26,6,-22,-34,0,120,-20,100],b:[18,36,8,-28,-40,30,130,92,92]},
+round:{name:'roundhouse',dur:.55,cost:16,pts:2,reach:1.35,a:[-12,95,-10,-6,-6,40,130,-30,60],b:[-28,98,96,-8,-4,20,110,-60,-30]},
+axe:{name:'axe kick',dur:.78,cost:24,pts:3,reach:1.25,a:[-22,160,158,-4,-2,50,110,-40,20],b:[-4,72,64,-10,-8,20,90,-50,0]},
+spin:{name:'turning back kick',dur:.9,cost:32,pts:4,reach:1.5,a:[20,55,-35,-4,-4,60,150,20,120],b:[-42,92,92,-6,-4,30,120,-70,-40]}};
+const F=['#1f5eff','#e8303f'].map((c,i)=>({o:athlete(c),name:i?'Hong':'Chung',dir:i?-1:1,pose:[...STANCE]}));
+let state='menu',time=60,round=1,clockT=0,held={},freeze=0,shake=0,think=0,plan=0,refT=0,refSide=0,rank=0;
+try{rank=Math.min(5,+localStorage.getItem('dc-rank')||0)}catch(e){}
+const BELTS=['White','Yellow','Green','Blue','Red','Black'];
+function place(){F.forEach((f,i)=>Object.assign(f,{x:i?1:-1,move:null,t:0,stun:0,sta:100,block:false}))}
+function hud(){F.forEach((f,i)=>{$('s'+i).textContent=f.score||0;$('i'+i).textContent=`Rounds ${f.wins||0} · Gam-jeom ${f.fouls||0} · PSS ${f.power||0}`})}
+function attack(f,n){const m=MOVES[n];if(state!=='fight'||f.move||f.stun>0||f.sta<m.cost)return;f.sta-=m.cost;Object.assign(f,{move:n,t:0,hit:false,block:false});tone(300,.12,'sawtooth',.03,undefined,90)}
+function signal(side){refSide=side;refT=1.1}
+function score(i,pts){F[i].score+=pts;coaches[i].cheer=1.3;signal(i?1:-1);hud()}
+function strike(a,d,i){const m=MOVES[a.move],gap=Math.abs(a.x-d.x);a.hit=true;if(gap>m.reach)return say(pick(['Just short!',a.name+' misses the target.','Out of range.']));
+ if(d.block&&a.move!=='axe'){d.sta=Math.max(0,d.sta-m.cost*(d.tactic==='Counter'?.25:.5));tone(140,.1,'square',.08);return say(pick(['Good guard!','Blocked!','Solid defence from '+d.name+'.']))}
+ const power=Math.round(Math.max(20,100-Math.abs(gap-m.reach*.75)*90)*(.7+.3*a.sta/100)+Math.random()*12+(a.pow-3)*5+(a.tactic==='Attack'?6:0)),need=a.move==='punch'?0:55;
+ a.power=power;tone(90,.2,'sine',.3,undefined,40);d.x+=a.dir*(.1+m.pts*.07);
+ if(power<need){hud();return say(`Contact, but only ${power} on the PSS. No point.`)}
+ score(i,m.pts);d.stun=.2+m.pts*.08;d.move=null;freeze=.06+m.pts*.03;shake=m.pts*.025;
+ tone(1200,.09,'square',.07);if(ac)tone(1600,.14,'square',.07,ac.currentTime+.1);
+ call('+'+m.pts+' PSS '+power);if(m.pts>2)roar();
+ say(pick([`${a.name} lands the ${m.name}! ${m.pts} points!`,`What a ${m.name} from ${a.name}!`,`The sensor lights up. ${m.pts} for ${a.name}.`]))}
+function foul(i){const f=F[i];f.fouls++;score(1-i,1);call('Kal-yeo! Gam-jeom',1.4);say(`${f.name} steps out. Gam-jeom. One point to ${F[1-i].name}.`);tone(2200,.4,'square',.05);place();state='pause';clockT=1.5}
+function ai(dt){const e=F[1],p=F[0],gap=Math.abs(e.x-p.x),skill=.25+rank*.12;think-=dt;
+ if(think<=0){think=.55-rank*.06+Math.random()*.2;e.block=false;plan=0;
+  if(p.move&&gap<1.6&&Math.random()<skill)e.block=true;else if(e.sta<20&&e.x<3)plan=-1;else if(gap>1.3)plan=1;
+  else if(Math.random()<.4+skill*.5){const k=Object.keys(MOVES).filter(n=>MOVES[n].reach>=gap);if(k.length)attack(e,p.block&&Math.random()<skill?'axe':pick(k))}else plan=Math.random()<.5&&e.x<3?-1:0}
+ return plan}
+const mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k);
+function update(f,i,dt,dir){let t=STANCE,rate=14;
+ if(state==='bow'){t=BOW;rate=6}
+ else if(f.stun>0){f.stun-=dt;t=HURT;f.block=false}
+ else if(f.move){const m=MOVES[f.move];f.t+=dt*(.91+f.spd*.03)/m.dur;rate=38;t=f.t<.3?m.a:f.t<.7?m.b:STANCE;if(f.t>=.48&&!f.hit)strike(f,F[1-i],i);if(f.t>=1)f.move=null}
+ else{if(f.block)t=GUARD;else if(dir){f.x+=dir*f.dir*1.9*(.85+f.spd*.05)*dt;t=[...STANCE];const s=Math.sin(performance.now()/80)*16;t[1]+=s;t[3]-=s}f.sta=Math.min(100,f.sta+dt*(f.block?6:18)*(.7+f.stam*.1)*(f.tactic==='Endurance'?1.25:1))}
+ f.pose=mix(f.pose,t,Math.min(1,dt*rate))}
+function endRound(){const[a,b]=F;if(a.score===b.score){time=0;call('Golden point!');return say('All level. The next point wins the round.')}
+ const w=a.score>b.score?a:b;w.wins++;signal(w===a?-1:1);refT=3;roar(2);hud();
+ if(w.wins<2){round++;say(`Round to ${w.name}.`);call('Keu-man!',2);state='pause';clockT=3;F.forEach(f=>f.next=true);return}
+ state='menu';const won=w===a;if(won&&rank<5){rank++;try{localStorage.setItem('dc-rank',rank)}catch(e){}}
+ say(`${w.name} wins the match!`);
+ $('title').textContent=w.name+' wins!';$('sub').textContent=won?`You now hold the ${BELTS[rank].toLowerCase()} belt. The next rival is tougher.`:'Find your distance and counter.';$('go').textContent='Fight again';$('over').hidden=false}
+function newRound(){F.forEach(f=>Object.assign(f,{score:0,fouls:0,power:0,next:false}));place();time=60;state='bow';clockT=1.5;hud();call('Cha-ryeot, Kyeong-nye',1.5);say(`Round ${round}. ${F[0].name} against ${F[1].name}.`)}
+let last=0;
+function loop(ms){const dt=Math.min(.033,(ms-last)/1000||0),now=ms/1000;last=ms;callT-=dt;refT-=dt;shake=Math.max(0,shake-dt*.2);if(callT<0)$('call').textContent='';
+ if(freeze>0)freeze-=dt;else{
+  if(state==='bow'&&(clockT-=dt)<0){state='fight';call('Shi-jak!',.8);say('Shi-jak! Here we go!');tone(2000,.25,'square',.06)}
+  else if(state==='pause'&&(clockT-=dt)<0){if(F[0].next)newRound();else{state='fight';call('Kye-sok!',.7)}}
+  const on=state==='fight';
+  if(on){F[0].block=!!held.block&&!F[0].move&&F[0].stun<=0;if(time>0)time=Math.max(.001,time-dt)}
+  update(F[0],0,dt,on?(held[1]?1:0)-(held[-1]?1:0):0);update(F[1],1,dt,on?ai(dt):0);
+  const[a,b]=F;if(b.x-a.x<.7){const m=(a.x+b.x)/2;a.x=m-.35;b.x=m+.35}
+  if(state==='fight'){if(a.x<-3.7)foul(0);else if(b.x>3.7)foul(1);else if((time===0&&a.score!==b.score)||(time>0&&time<=.001)||Math.abs(a.score-b.score)>=12)endRound()}}
+ F.forEach((f,i)=>{pose(f.o,f.pose);f.o.g.position.x=f.x;f.o.g.rotation.y=(f.dir>0?0:Math.PI)+(f.move==='spin'&&f.t<.48?f.t/.48*Math.PI*2:0);$('t'+i).style.width=f.sta+'%'});
+ const mid=(F[0].x+F[1].x)/2;
+ ref.g.position.x+=(mid-ref.g.position.x)*dt*2;pose(ref,STAND);
+ if(refT>0){const arm=ref.arms[refSide<0?0:1];arm[0].rotation.set(refSide*1.9,0,0);arm[1].rotation.z=0}else ref.arms.forEach(x=>x[0].rotation.x=0);
+ coaches.forEach(c=>{c.cheer-=dt;pose(c,c.cheer>0?UP:SIT,false);c.body.position.y=c.cheer>0?.95+Math.abs(Math.sin(now*9))*.08:.58;if(c.cheer>0){c.legs.forEach(l=>{l[0].rotation.z=0;l[1].rotation.z=0})}});
+ const loud=coaches.some(c=>c.cheer>0);
+ seats.forEach((s,i)=>{dum.position.set(s[0],s[1]+Math.abs(Math.sin(now*(loud?9:2)+i))*(loud?.18:.03),s[2]);dum.updateMatrix();crowd.setMatrixAt(i,dum.matrix)});crowd.instanceMatrix.needsUpdate=true;
+ const far=cam.aspect<1.5?7.4:6.4;
+ cam.position.set(mid*.6+(Math.random()-.5)*shake,2.5+(Math.random()-.5)*shake,far-(freeze>0?.8:0));cam.lookAt(mid*.6,1.05,-.5);
+ $('time').textContent=time===0?'GP':Math.ceil(time);$('rnd').textContent='Round '+round;
+ renderer.render(scene,cam);requestAnimationFrame(loop)}
+function size(){const s=$('stage');renderer.setSize(s.clientWidth,s.clientHeight,false);cam.aspect=s.clientWidth/s.clientHeight;cam.updateProjectionMatrix()}
+addEventListener('resize',size);
+$('go').onclick=()=>{setup();try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();nextT=ac.currentTime}catch(e){}$('over').hidden=true;$('go').blur();round=1;held={};F.forEach(f=>f.wins=0);newRound()};
+$('mus').onclick=e=>{music=!music;e.target.textContent=music?'Music on':'Music off'};
+$('voi').onclick=e=>{voice=!voice;e.target.textContent=voice?'Voice on':'Voice off';if(!voice&&window.speechSynthesis)speechSynthesis.cancel()};
+for(const b of document.querySelectorAll('[data-h],[data-m]')){const{h,m}=b.dataset;
+ b.onpointerdown=()=>{if(h)held[h]=true;else attack(F[0],m)};b.onpointerup=b.onpointerleave=b.onpointercancel=()=>{if(h)held[h]=false};b.onclick=e=>{if(!e.detail&&m)attack(F[0],m)}}
+const KEYS={a:-1,arrowleft:-1,d:1,arrowright:1,s:'block',arrowdown:'block'},HITS={j:'punch',k:'round',l:'axe',u:'spin'};
+addEventListener('keydown',e=>{if(state==='menu')return;const k=e.key.toLowerCase();if(k in KEYS){held[KEYS[k]]=true;e.preventDefault()}else if(HITS[k]&&!e.repeat)attack(F[0],HITS[k])});
+addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(k in KEYS)held[KEYS[k]]=false});
+addEventListener('blur',()=>held={});
+const C=[['Pakistan','🇵🇰',4,3,3],['South Korea','🇰🇷',3,5,2],['Iran','🇮🇷',5,2,3],['Türkiye','🇹🇷',3,3,4],['Jordan','🇯🇴',4,4,2],['China','🇨🇳',3,4,3],['Great Britain','🇬🇧',2,4,4],['USA','🇺🇸',4,2,4],['Mexico','🇲🇽',2,3,5],['Brazil','🇧🇷',5,3,2]];
+C.forEach((c,i)=>{for(const id of['me','foe'])$(id).add(new Option(c[0],i))});$('foe').value=1;
+function setup(){const a=+$('me').value;let b=+$('foe').value;if(a===b){b=(a+1)%C.length;$('foe').value=b}
+ [a,b].forEach((n,i)=>{const[name,flag,pow,spd,stam]=C[n];Object.assign(F[i],{name,pow,spd,stam,tactic:i?'':$('plan').value});$('n'+i).textContent=name+(i?'':' (you)')});
+ $('vs').innerHTML=[a,b].map(n=>{const c=C[n];return`<div><b>${c[1]} ${c[0]}</b><br>Power ${c[2]}/5<br>Speed ${c[3]}/5<br>Stamina ${c[4]}/5</div>`}).join('')}
+$('me').onchange=$('foe').onchange=setup;setup();
+F.forEach(f=>f.score=f.wins=f.fouls=f.power=0);place();hud();size();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
