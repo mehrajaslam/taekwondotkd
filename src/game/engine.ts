@@ -614,7 +614,7 @@ export class GameEngine {
         loser.stateTime = 0;
         loser.y = 0;
         loser.vy = 0;
-        loser.vx = loser.vx || 0;
+        loser.vx = winner === 'player' ? p.facing * 150 : winner === 'opponent' ? o.facing * 150 : 0;
       }
       if (champion) {
         champion.state = 'victory';
